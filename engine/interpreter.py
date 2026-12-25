@@ -6,6 +6,7 @@ from .errors import ScriptError, ParseError, RuntimeError_
 from .lexer import tokenize_script
 from .parser import ScriptParser, TemplateParser
 from .checker import Checker
+from .builtins import BUILTINS
 
 
 # CHAPTER_HEADER_RE = re.compile(r"^#([A-Za-z_][A-Za-z0-9_.]*):\s*$")
