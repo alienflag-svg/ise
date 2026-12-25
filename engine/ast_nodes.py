@@ -119,3 +119,14 @@ class TemplateIf:
 @dataclass
 class Template:
     nodes: List[Any] = field(default_factory=list)
+
+#---------------------------Вызов процедур--------------------------------
+@dataclass
+class CallExpr(Expr):
+    name: Expr
+    params: dict = field(default_factory=dict)
+
+@dataclass
+class InsertExpr(Expr):
+    name: Expr
+    params: dict = field(default_factory=dict)

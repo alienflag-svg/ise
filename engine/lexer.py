@@ -22,6 +22,9 @@ TT_IF = "IF"
 TT_ELSEIF = "ELSEIF"
 TT_ELSE = "ELSE"
 TT_EOF = "EOF"
+TT_CALL = "CALL"
+TT_RETURN = "RETURN"
+TT_INSERT = "INSERT"
 
 KEYWORDS = {
     "if": TT_IF,
@@ -31,6 +34,9 @@ KEYWORDS = {
     "switch": TT_SWITCH,
     "to": TT_TO,
     "skip": TT_SKIP,
+    "call": TT_CALL,
+    "insert": TT_INSERT,
+    "return": TT_RETURN,
 }
 
 PARAM_NAME_TOKENS = {

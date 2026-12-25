@@ -507,6 +507,11 @@ class Interpreter:
 
     def _exec_stmt(self, s):
         if isinstance(s, A.Assign):
+            if self._in_template_render > 0 and s.target.kind in ("global", "service"):
+                raise RuntimeError_(
+                    f"Нельзя изменять {s.target.kind} переменную {s.target.name} "
+                    f"при вызове из шаблона"
+                )
             val = self._eval(s.value)
             # print(f"[DEBUG] Assign {s.target.kind}.{s.target.name!r} = {val!r}")
             self.env.set(s.target.kind, s.target.name, val)
@@ -524,6 +529,8 @@ class Interpreter:
             return self._exec_block(s)
 
         if isinstance(s, A.TurnStmt):
+            if self._in_call:
+                raise RuntimeError_("turn запрещён внутри call")
             chap = self._eval_chapter(s.chapter)
             desc = self._eval(s.description)
             params = {k: self._eval(v) for k, v in s.params.items()}
@@ -532,6 +539,8 @@ class Interpreter:
             return chap
 
         if isinstance(s, A.SwitchStmt):
+            if self._in_call:
+                raise RuntimeError_("switch to запрещён внутри call")
             chap = self._eval_chapter(s.chapter)
             params = {k: self._eval(v) for k, v in s.params.items()}
             self._switched = True
@@ -576,6 +585,13 @@ class Interpreter:
             if name in self.chapters:
                 return name
             return None
+
+        # Вызов процедуры и шаблона
+        if isinstance(e, A.CallExpr):
+            return self._call_chapter(e.name, e.params)
+        
+        if isinstance(e, A.InsertExpr):
+            return self._insert_chapter(e.name, e.params)
 
         if isinstance(e, A.Unary):
             v = self._eval(e.operand)
@@ -662,7 +678,11 @@ class Interpreter:
 
     # ---------- Рендер шаблона ----------
     def _render_template(self, tmpl):
-        return self._render_nodes(tmpl.nodes)
+        self._in_template_render += 1
+        try:
+            return self._render_nodes(tmpl.nodes)
+        finally:
+            self._in_template_render -= 1
 
     def _render_nodes(self, nodes):
         out = []
@@ -688,4 +708,77 @@ class Interpreter:
                         break
                 if not done and node.else_nodes:
                     out.append(self._render_nodes(node.else_nodes))
+
         return "".join(out)
+
+    # вызов главы как функции или шаблона
+    def _call_chapter(self, name_expr, params_exprs):
+        name = self._eval_chapter(name_expr)
+        if name is None:
+            raise RuntimeError_(f"Глава не найдена: {name_expr}")
+
+        # 1. Пользовательская глава (proc или обычная) — before-секция
+        chap = self.chapters.get(name)
+        if chap is not None:
+            return self._call_chapter_before(chap, params_exprs)
+
+        # 2. Встроенная функция
+        builtin = BUILTINS.get(name)
+        if builtin is not None:
+            params = {k: self._eval(v) for k, v in params_exprs.items()}
+            return builtin(self, params)
+
+        raise RuntimeError_(f"Глава #{name} не найдена")
+
+
+    # вызов главы как функции (исполняется скрипт before)
+    def _call_chapter_before(self, chap, params_exprs):
+        params = {k: self._eval(v) for k, v in params_exprs.items()}
+
+        # сохранить контекст
+        saved_locals = self.env.locals
+        saved_skipped = self._skipped
+        saved_switched = self._switched
+        saved_switched_to = self._switched_to
+        saved_return = self._return_value
+        saved_in_call = self._in_call
+
+        self.env.enter_chapter(params)
+        self._skipped = False
+        self._switched = False
+        self._switched_to = None
+        self._return_value = None
+        self._in_call = True
+
+        try:
+            if chap.before:
+                self._exec_block(chap.before)
+            return self._return_value
+        finally:
+            self.env.locals = saved_locals
+            self._skipped = saved_skipped
+            self._switched = saved_switched
+            self._switched_to = saved_switched_to
+            self._return_value = saved_return
+            self._in_call = saved_in_call
+
+
+    # вызов главы для вставки шаблона
+    def _insert_chapter(self, name_expr, params_exprs):
+        name = self._eval_chapter(name_expr)
+        if name is None:
+            return None
+        chap = self.chapters.get(name)
+        if chap is None:
+            return None
+
+        params = {k: self._eval(v) for k, v in params_exprs.items()}
+
+        saved_locals = self.env.locals
+        self.env.enter_chapter(params)
+        try:
+            rendered = self._render_template(chap.template)
+        finally:
+            self.env.locals = saved_locals
+
+        return rendered if rendered else None

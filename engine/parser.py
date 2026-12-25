@@ -3,7 +3,7 @@ from .lexer import (
     tokenize_script, TT_IDENT, TT_NUMBER, TT_STRING, TT_OP,
     TT_LPAREN, TT_RPAREN, TT_LBRACE, TT_RBRACE, TT_SEMI, TT_COMMA,
     TT_VAR, TT_CHAPTER, TT_TURN, TT_SWITCH, TT_TO, TT_SKIP,
-    TT_IF, TT_ELSEIF, TT_ELSE, TT_EOF, PARAM_NAME_TOKENS
+    TT_IF, TT_ELSEIF, TT_ELSE, TT_EOF, TT_CALL, TT_INSERT, TT_RETURN, PARAM_NAME_TOKENS
 )
 from .errors import ParseError
 
@@ -187,7 +187,9 @@ class ScriptParser:
                             f"Имя параметра не должно содержать '.' или начинаться с '_': {pname!r}",
                             name_tok[2], name_tok[3],
                         )
-                    self.expect(TT_OP)  # '='
+                    op_tok = self.expect(TT_OP)  # '='
+                    if op_tok[1] != "=":
+                        raise ParseError(f"Ожидалось '=', получено {op_tok[1]!r}", op_tok[2], op_tok[3])
                     pval = self.parse_expr()
                     params[pname] = pval
                     if self.peek()[0] == TT_COMMA:
@@ -274,6 +276,16 @@ class ScriptParser:
         if tt == TT_CHAPTER:
             self.next()
             return A.ChapterLiteral(t[1][1:])
+
+        if tt == TT_CALL:
+            self.next()
+            chap, params = self.parse_chapter_with_params()
+            return A.CallExpr(chap, params)
+
+        if tt == TT_INSERT:
+            self.next()
+            chap, params = self.parse_chapter_with_params()
+            return A.InsertExpr(chap, params)
 
         if tt == TT_LPAREN:
             self.next()
