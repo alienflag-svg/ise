@@ -24,7 +24,7 @@ BUILTINS = BuiltinRegistry()
 @BUILTINS.register("_DICE")
 def _dice(interp, params):
     import random
-    sides = params.get("sides", params.get("0", 6))  # позиционный или именованный
+    sides = params.get("sides")  # позиционный или именованный
     if not isinstance(sides, (int, float)):
         raise RuntimeError_("_DICE: sides должен быть числом")
     return random.randint(1, int(sides))

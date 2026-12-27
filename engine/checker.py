@@ -1,5 +1,6 @@
 from . import ast_nodes as A
 from .errors import CheckError
+from .builtins import BUILTINS
 
 
 class Checker:
@@ -22,12 +23,12 @@ class Checker:
     def _check_stmt(self, s):
         
         if isinstance(s, A.Assign):
-           
             if s.target.kind == "service" and not s.target.dynamic:
                 # можно менять только _from/_next/_current
                 if s.target.name not in ("_from", "_next", "_current","_is_final"):
                     raise CheckError(f"Нельзя создавать служебную переменную $_{s.target.name}")
             self._check_expr(s.value)
+              
         elif isinstance(s, A.IfStmt):
             for cond, st in s.branches:
                 self._check_expr(cond)
@@ -54,6 +55,10 @@ class Checker:
 
         elif isinstance(s, A.SkipStmt):
             pass
+
+        elif isinstance(s, A.ReturnStmt):
+            if s.value is not None:
+                self._check_expr(s.value)
         else:
             raise CheckError(f"Неизвестный оператор: {type(s).__name__}")
 
@@ -72,6 +77,10 @@ class Checker:
             self._check_expr(e.left); self._check_expr(e.right); return
         if isinstance(e, A.Unary):
             self._check_expr(e.operand); return
+        if isinstance(e, A.CallExpr):
+            self._check_call_or_insert(e, is_insert=False); return
+        if isinstance(e, A.InsertExpr):
+            self._check_call_or_insert(e, is_insert=True); return
         raise CheckError(f"Неизвестное выражение: {type(e).__name__}")
 
     def _check_chapter_expr(self, e):
@@ -101,3 +110,26 @@ class Checker:
                 self._check_tmpl_node(n)
             return
         raise CheckError(f"Неизвестный узел шаблона: {type(node).__name__}")
+
+    def _check_call_or_insert(self, e, is_insert):
+        """Проверка CallExpr / InsertExpr."""
+        # имя главы/функции
+        if isinstance(e.name, A.ChapterLiteral):
+            name = e.name.name
+            if name not in self.chapters and not BUILTINS.exists(name):
+                kind = "insert" if is_insert else "call"
+                raise CheckError(f"{kind}: глава/функция #{name} не найдена")
+            # для insert встроенные функции не поддерживаются (только главы)
+            if is_insert and name not in self.chapters:
+                raise CheckError(f"insert: #{name} — не глава (встроенные функции не поддерживаются)")
+        else:
+            self._check_expr(e.name)
+
+        # параметры — только именованные, имена валидны
+        for k, v in e.params.items():
+            if "." in k or k.startswith("_"):
+                raise CheckError(
+                    f"Имя параметра не должно содержать '.' или начинаться с '_': {k!r}"
+                )
+            self._check_expr(v)
+    

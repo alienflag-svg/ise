@@ -2,6 +2,7 @@ class ConsoleDisplay:
     """Модуль ввода-вывода. Легко заменить (например, на GUI/веб)."""
 
     def print(self, text: str) -> None:
+        print('***')
         print(text)
 
     def input(self, prompt: str = "> ") -> str:

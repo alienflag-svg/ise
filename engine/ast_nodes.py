@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, List
+from typing import Any, List, Optional
 
 
 # ---------- Выражения ----------
@@ -130,3 +130,7 @@ class CallExpr(Expr):
 class InsertExpr(Expr):
     name: Expr
     params: dict = field(default_factory=dict)
+
+@dataclass
+class ReturnStmt(Stmt):
+    value: Optional[Expr] = None
