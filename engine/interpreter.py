@@ -99,6 +99,11 @@ class ScriptLoader:
                 modules[name] = (body_line, "\n".join(body_lines))
                 continue
 
+            # модуль без ':'
+            m2 = re.match(r"^(_init|_before|_after)\s*(\{)?\s*$", stripped)
+            if m2:
+                raise ParseError(f"Пропущено ':' в объявлении модуля {m2.group(1)}", i + 1)
+
             # --- глава ---
             m = CHAPTER_HEADER_RE.match(stripped)
             if m:
@@ -206,6 +211,19 @@ class ScriptLoader:
                 chapters[name] = ch
                 order.append(name)
                 continue
+
+
+
+            # глава без ':'
+            if stripped.startswith("#") and not CHAPTER_END_RE.match(stripped):
+                m2 = re.match(r"^#([\w.]+)\s*(\{)?\s*$", stripped, re.UNICODE)
+                if m2:
+                    raise ParseError(f"Пропущено ':' в объявлении главы #{m2.group(1)}", i + 1)
+
+            # '#;' вне главы
+            if CHAPTER_END_RE.match(stripped):
+                raise ParseError("'#;' вне главы", i + 1)
+            
             # неизвестная строка вне структуры
             i += 1
 
@@ -281,6 +299,9 @@ class Interpreter:
         self._switched = False
         self._switched_to = None
         self._skipped = False
+        self._in_template_render = 0
+        self._in_call = False
+        self._return_value = None
 
 
 
@@ -368,8 +389,12 @@ class Interpreter:
         first = self.env.get("service", "_next")
         if first is None:
             if not self.order:
-                return
+                raise RuntimeError_("Нет глав для запуска: сценарий не содержит ни одной главы")
             first = self.order[0]
+
+        if first not in self.chapters:
+            raise RuntimeError_(f"Глава #{first} не найдена (первая глава для запуска)")
+        
         current = first
 
         self.env.set("service", "_current", current)
@@ -579,13 +604,12 @@ class Interpreter:
             return self.env.get("global", name)
 
         if isinstance(e, A.ChapterLiteral):
-            return e.name if e.name in self.chapters else None
+            return e.name
 
         if isinstance(e, A.ChapterRef):
             name = self._eval(e.name_expr)
-            if name in self.chapters:
-                return name
-            return None
+            return name
+            
 
         # Вызов процедуры и шаблона
         if isinstance(e, A.CallExpr):
@@ -636,11 +660,11 @@ class Interpreter:
 
     def _eval_chapter(self, e):
         v = self._eval(e)
-        if v is None:
-            return None
-        if isinstance(v, str):
-            return v
-        return None
+        if not isinstance(v, str):
+            raise RuntimeError_(f"Ожидалась ссылка на главу, получено {v!r}")
+        if v not in self.chapters:
+            raise RuntimeError_(f"Глава #{v} не найдена")
+        return v
 
     @staticmethod
     def _truthy(v):
@@ -714,9 +738,7 @@ class Interpreter:
 
     # вызов главы как функции или шаблона
     def _call_chapter(self, name_expr, params_exprs):
-        name = self._eval_chapter(name_expr)
-        if name is None:
-            raise RuntimeError_(f"Глава не найдена: {name_expr}")
+        name = self._eval(name_expr)
 
         # 1. Пользовательская глава (proc или обычная) — before-секция
         chap = self.chapters.get(name)
