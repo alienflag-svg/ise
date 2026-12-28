@@ -1,0 +1,34 @@
+*** 28/12/2026
+Variable definitions have been updated: `$name` denotes a local chapter variable, while `$.name` (with a leading dot) denotes a global variable.
+
+*** 28/12/2026
+The chapter execution cycle has been updated:
+
+`_initial` — the starting chapter (if present). It is executed like any other chapter.
+If no template is defined, the system proceeds to the first chapter immediately after the `action` is executed (without waiting for user input).
+Once execution is complete, `$_next` will either be pre-set or calculated (as before).
+
+`_between` — an intermediate chapter; it is executed before the chapter to which control is being passed.
+
+`_common` — a "shared" chapter; it is executed alongside the current chapter within the same context:
+- `current_chapter.action` (formerly `before`)
+- `_common.action` (executed within the context of the current chapter; shares the same local variable space 
+and transition logic—e.g., `_turn` works for the current chapter)
+- Rendering of the current chapter's template (output is stored in `$_content`)
+- Rendering of the `_common` template (if it exists and is not empty, it must include the `$_content` output)
+- Final template output
+- `current_chapter.after`
+- `_common.after`
+
+If the template does not exist, is empty, or if `$_use_common_template = False`, then only `$_content` is output.
+
+`_final`
+The concluding chapter.
+
+
+- Chapter execution is handled by an interpreter method, play(use_common=False), where a chapter is run either 
+independently or "within" the _common chapter. 
+
+- If a chapter has an empty or missing template, the system executes the action, followed by the after block, and then proceeds to the next chapter (provided there are no pending turns).
+
+***

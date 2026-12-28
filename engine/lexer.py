@@ -105,11 +105,21 @@ def tokenize_script(src: str, start_line: int = 1):
             buf = []
             while j < n and src[j] != '"':
                 if src[j] == "\\" and j + 1 < n:
-                    buf.append(src[j + 1])
+                    nxt = src[j + 1]
+                    if nxt == '"':
+                        buf.append('"'); j += 2; continue
+                    if nxt == "\\":
+                        buf.append('\\'); j += 2; continue
+                    if nxt == "n":
+                        buf.append('\n'); j += 2; continue
+                    if nxt == "t":
+                        buf.append('\t'); j += 2; continue
+                    buf.append("\\")
+                    buf.append(nxt)
                     j += 2
-                else:
-                    buf.append(src[j])
-                    j += 1
+                buf.append(src[j])
+                j += 1
+                
             if j >= n:
                 raise LexerError("Незакрытая строка", line, col)
             tokens.append((TT_STRING, "".join(buf), line, col))

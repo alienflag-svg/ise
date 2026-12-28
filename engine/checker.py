@@ -25,8 +25,8 @@ class Checker:
         if isinstance(s, A.Assign):
             if s.target.kind == "service" and not s.target.dynamic:
                 # можно менять только _from/_next/_current
-                if s.target.name not in ("_from", "_next", "_current","_is_final"):
-                    raise CheckError(f"Нельзя создавать служебную переменную $_{s.target.name}")
+                if s.target.name not in ("_from", "_next", "_current","_is_final","_content"):
+                    raise CheckError(f"Нельзя создавать служебную переменную ${s.target.name}")
             self._check_expr(s.value)
               
         elif isinstance(s, A.IfStmt):

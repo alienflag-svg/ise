@@ -7,15 +7,18 @@ from .lexer import tokenize_script
 from .parser import ScriptParser, TemplateParser
 from .checker import Checker
 from .builtins import BUILTINS
+from .display import ChoiceOption, Command, Display
 
 
-# CHAPTER_HEADER_RE = re.compile(r"^#([A-Za-z_][A-Za-z0-9_.]*):\s*$")
-# CHAPTER_END_RE = re.compile(r"^#;\s*$")
-# MODULE_HEADER_RE = re.compile(r"^(_init|_before|_after)\s*:\s*\{\s*$")
-# CHAPTER_HEADER_RE = re.compile(r"^#([A-Za-z_][A-Za-z0-9_.]*)\s*:\s*(\{)?\s*$")
+
 CHAPTER_HEADER_RE = re.compile(r"^#([\w.]+)\s*:\s*(\{)?\s*$", re.UNICODE)
 CHAPTER_END_RE    = re.compile(r"^#;\s*$")
 MODULE_HEADER_RE  = re.compile(r"^(_init|_before|_after)\s*:\s*(\{)?\s*$")
+
+
+
+
+
 
 def _brace_delta(line: str) -> int:
     """
@@ -290,10 +293,10 @@ class Interpreter:
     def __init__(self, loader: ScriptLoader):
         self.loader = loader
         self.env = Env()
-        self.chapters = {}
+        self.chapters = {Chapter}
         self.order = []
         self.modules = {}
-        self.display = None
+        self.display =  None
         self._turns = []          # [(chapter_name, description)]
         self._pending_params = {}   # параметры для следующей главы
         self._switched = False
@@ -303,32 +306,183 @@ class Interpreter:
         self._in_call = False
         self._return_value = None
 
+    def _save(self):
+        self.display.print("Сохранение не реализовано.")
 
+    def _load(self):
+        self.display.print("Загрузка не реализована.")
 
-    def _handle_command(self, ans):
+    def _choose_turn(self):
         """
-        Обрабатывает управляющую команду.
+        Цикл выбора варианта перехода.
+        Обрабатывает команды (:exit, :help, :save, ...) внутри.
         Возвращает:
-        - ("continue", None)  — команда обработана, продолжаем ввод
-        - ("exit", None)      — выход из игры
-        - ("unknown", None)   — не команда
+            - ("chapter", chapter_name, params) — выбран вариант
+            - ("exit", None, None) — выход из игры
         """
-        if not ans.startswith(":"):
-            return ("unknown", None)
-        cmd = ans[1:].strip().lower()
-        if cmd in ("exit", "quit"):
-            return ("exit", None)
-        if cmd == "help":
-            self.display.print("Команды: :exit, :quit, :help, :save, :load")
-            return ("continue", None)
-        if cmd == "save":
-            self.display.print("Сохранение не реализовано.")
-            return ("continue", None)
-        if cmd == "load":
-            self.display.print("Загрузка не реализована.")
-            return ("continue", None)
-        self.display.print(f"Неизвестная команда: :{cmd}")
-        return ("continue", None)
+        options = [ChoiceOption(text=desc) for (_, desc, _) in self._turns]
+        commands = [
+            Command("exit", "Выход из игры"),
+            Command("help", "Справка"),
+
+        ]
+
+        while True:
+            result = self.display.choose(options, commands, "Select (ENTER for default) >")
+
+            if result.kind == "cancel":
+                # :exit / :quit / Esc / Ctrl+C
+                # self.display.print("Выход.")
+                return ("exit", None, None)
+
+            if result.kind == "option":
+                chosen, desc, params = self._turns[result.index]
+                return ("chapter", chosen, params)
+
+            if result.kind == "command":
+                cmd = result.command
+                if cmd == "help":
+                    self.display.print("Доступные команды:")
+                    for c in commands:
+                        self.display.print(f"  :{c.name} — {c.description}")
+                    continue
+                if cmd == "save":
+                    self._save()
+                    continue
+                if cmd == "load":
+                    self._load()
+                    continue
+                if cmd == "exit":
+                    # :exit / :quit / Esc / Ctrl+C
+                    # self.display.print("Выход.")
+                    return ("exit", None, None)                         
+                self.display.print(f"Неизвестная команда: :{cmd}")
+                continue
+
+            # неизвестный kind — ошибка
+            raise RuntimeError_(f"Неизвестный результат выбора: {result.kind!r}")
+
+    def _handle_switch(self, from_chapter):
+        target = self._switched_to
+        self._switched = False
+        self._switched_to = None
+        self.env.set("service", "_from", from_chapter)
+       
+        self.env.set("service", "_next", target)
+        return target
+
+    def play(self, chapter_name, use_common=True):
+        ch = self.chapters.get(chapter_name)
+        if ch is None:
+            raise RuntimeError_(f"Глава #{chapter_name} не найдена")
+
+        # контекст главы
+        self.env.set("service", "_current", chapter_name)
+        self.env.set("service", "_is_final", False)
+        self.env.set("service", "_content", "")
+        self.env.set("service", "_use_common_template", True)
+        self.env.enter_chapter(self._pending_params)
+        self._pending_params = {}
+        self._turns = []
+        self._switched = False
+        self._switched_to = None
+        self._skipped = False
+        self._return_value = None
+        self._in_call = False
+
+        # 1. chapter.action
+        if ch.before:
+            self._exec_block(ch.before)
+
+        # switch to в action
+        if self._switched:
+            return self._handle_switch(chapter_name)
+
+        # 2. _common.action (если use_common)
+        if use_common and "_common" in self.chapters:
+            common = self.chapters["_common"]
+            if common.before:
+                self._exec_block(common.before)
+            if self._switched:
+                return self._handle_switch(chapter_name)
+
+        # 3. рендер шаблона главы → $_content
+        content = self._render_template(ch.template)
+        self.env.set("service", "_content", content)
+
+        # 4. _common шаблон
+        use_common_template = self.env.get("service", "_use_common_template")
+        if use_common and use_common_template and "_common" in self.chapters:
+            common = self.chapters["_common"]
+            if common.template and common.template.nodes:
+                rendered = self._render_template(common.template)
+            else:
+                rendered = content
+        else:
+            rendered = content
+
+        # 5. вывод
+        if rendered:
+            self.display.clear()
+            self.display.print(rendered)
+
+        # 6. turns
+        if self._turns:
+            kind, chosen, params = self._choose_turn()
+            
+            if kind == "exit":
+               
+                self.env.set("service", "_next", None)
+                self.env.set("service", "_is_final", True)
+            elif kind == "chapter":
+                self.env.set("service", "_next", chosen)
+                self._pending_params = params
+
+
+        
+
+        # 7. chapter.after
+        if ch.after:
+            self._exec_block(ch.after)
+
+        # 8. _common.after
+        if use_common and "_common" in self.chapters:
+            common = self.chapters["_common"]
+            if common.after:
+                self._exec_block(common.after)
+
+        # финальность
+        if self.env.get("service", "_is_final"):
+            self.env.set("service", "_next", None)
+
+        
+
+
+
+    # def _handle_command(self, ans):
+    #     """
+    #     Обрабатывает управляющую команду.
+    #     Возвращает:
+    #     - ("continue", None)  — команда обработана, продолжаем ввод
+    #     - ("exit", None)      — выход из игры
+    #     - ("unknown", None)   — не команда
+    #     """
+    #     if not ans.startswith(":"):
+    #         return ("unknown", None)
+    #     cmd = ans[1:].strip().lower()
+    #     if cmd in ("exit", "quit"):
+    #         return ("exit", None)
+    #     if cmd == "help":
+    #         self.display.print("Команды: :exit, :quit, :help, :save, :load")
+    #         return ("continue", None)
+    #     if cmd == "save":
+    #         self.display.print("Сохранение не реализовано.")
+    #         return ("continue", None)
+    #     if cmd == "load":
+    #         self.display.print("Загрузка не реализована.")
+    #         return ("continue", None)
+    #     self.display.print(f"Неизвестная команда: :{cmd}")
+    #     return ("continue", None)
 
     # ---------- Загрузка ----------
     def load(self):
@@ -382,141 +536,188 @@ class Interpreter:
         self.display = display
 
         # _init
-        if self.modules.get("_init") is not None:
-            self._exec_block(self.modules["_init"])
+        # if self.modules.get("_init") is not None:
+        #     self._exec_block(self.modules["_init"])
 
-        # первая глава
-        first = self.env.get("service", "_next")
-        if first is None:
-            if not self.order:
-                raise RuntimeError_("Нет глав для запуска: сценарий не содержит ни одной главы")
-            first = self.order[0]
 
-        if first not in self.chapters:
-            raise RuntimeError_(f"Глава #{first} не найдена (первая глава для запуска)")
+        # _initial
+        self.env.set("service", "_current", None)
+        self.env.set("service", "_next", None)
+        self.env.set("service", "_prev", None)
+
+        if "_initial" in self.chapters:
+            self.play("_initial", use_common=False)
+            if self.env.get("service", "_next") is None:
+                if self.order:
+                    # первая глава, исключая системные
+                    first = self._find_first_chapter()
+                    self.env.set("service", "_next", first)
+        else:
+            if self.order:
+                first = self._find_first_chapter()
+                self.env.set("service", "_next", first)
+
+        # # первая глава
+        # first = self.env.get("service", "_next")
+        # if first is None:
+        #     if not self.order:
+        #         raise RuntimeError_("Нет глав для запуска: сценарий не содержит ни одной главы")
+        #     first = self.order[0]
+
+        # if first not in self.chapters:
+        #     raise RuntimeError_(f"Глава #{first} не найдена (первая глава для запуска)")
         
-        current = first
-
-        self.env.set("service", "_current", current)
-
-        while current is not None:
-            ch = self.chapters.get(current)
-            if ch is None:
-                raise RuntimeError_(f"Глава #{current} не найдена")
-
-            # сброс _is_final и locals для новой главы
-            self.env.set("service", "_is_final", False)
-            self.env.leave_chapter()   # locals = {}
-
-            # _before
-            self.env.enter_chapter(self._pending_params)   # установка параметров
-            self._pending_params = {}
-            self._turns = []
-            self._switched = False
-            self._switched_to = None
-
-            # _before
-            if self.modules.get("_before") is not None:
-                self._exec_block(self.modules["_before"])
-
-            # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
-            if self._switched:
-                target = self._switched_to
-                self.env.set("service", "_from", current)
-                self.env.set("service", "_next", target)
-                current = target
-                self.env.set("service", "_current", current)
-                continue
-            
-            # before главы — с параметрами
-            # self.env.enter_chapter(self._pending_params)           
-            if ch.before:
-                self._exec_block(ch.before)
-
-            # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
-            if self._switched:
-                target = self._switched_to
-                self.env.set("service", "_from", current)
-                self.env.set("service", "_next", target)
-                current = target
-                self.env.set("service", "_current", current)
-                continue
-
-            # _is_final: по отсутствию turn-вариантов: поправка, финальность устанавливается только принудительно
-            # отсутствие вариантов - само по себе не признак конца игры
-            # этот признак - пустой _next
-            # то есть конец игры если: _is_final  OR _next is None
-            # перед новой главой обнуляем _next
-            # self.env.set("service", "_is_final", len(self._turns) == 0) 
-
-            # шаблон
-            rendered = self._render_template(ch.template)
-            self.display.print(rendered)
-
-           
-            # варианты перехода
-            if self._turns:
-                for idx, (chap_name, desc, _params) in enumerate(self._turns, 1):
-                    self.display.print(f"  {idx}) {desc}")
-
-                chosen = None
-                chosen_params = {}
-                while True:
-                    ans = self.display.input("> ").strip()
-
-                    kind, _ = self._handle_command(ans)
-                    if kind == "exit":
-                        self.display.print("Выход.")
-                        self.env.set("service", "_next", None)
-                        self.env.set("service", "_is_final", True)
-                        chosen = None
-                        break
-                    if kind == "continue":
-                        continue
-
-                    try:
-                        choice = int(ans)
-                        if not (1 <= choice <= len(self._turns)):
-                            raise ValueError
-                    except ValueError:
-                        self.display.print("Некорректный выбор. Введите номер варианта.")
-                        continue
-
-                    chosen, chosen_desc, chosen_params = self._turns[choice - 1]
-                    break
-
-                if chosen is None:
-                    # выход по команде :exit
-                    break
-
-                self.env.set("service", "_next", chosen)
-                self._pending_params = chosen_params
-            else:
-                self.env.set("service", "_next", None)
-                self._pending_params = {}
-
-
-
-            # after главы
-            if ch.after:
-                self._exec_block(ch.after)
-
-            # _after глобальный
-            if self.modules.get("_after") is not None:
-                self._exec_block(self.modules["_after"])
-
-            # финальность — окончательная, после _after
-            if self.env.get("service", "_is_final"):
-                break
-
+        # цикл
+        while True:
             nxt = self.env.get("service", "_next")
+            
             if nxt is None:
                 break
 
-            # текущая глава становится старой (фром), а новая - текущей. Новая - обнуляется.
-            self.env.set("service", "_from", current)
-            current = nxt
-            self.env.set("service", "_current", current)
+            # _between
+            if "_between" in self.chapters:
+                self.play("_between", use_common=False)
+                nxt = self.env.get("service", "_next")
+                if nxt is None:
+                    break
+
+            # chosen
+            chosen = nxt
+            self.env.set("service", "_prev", self.env.get("service", "_current"))
+            self.env.set("service", "_current", chosen)
+            self.env.set("service", "_next", None)
+
+            # play
+            self.play(chosen, use_common=True)
+
+            # после play: $_next установлен (или None)
+            if self.env.get("service", "_is_final"):
+                break
+
+        # _final
+        if "_final" in self.chapters:
+            self.play("_final", use_common=False)
+
+        # self.env.set("service", "_current", current)
+
+        # while current is not None:
+        #     ch = self.chapters.get(current)
+        #     if ch is None:
+        #         raise RuntimeError_(f"Глава #{current} не найдена")
+
+        #     # сброс _is_final и locals для новой главы
+        #     self.env.set("service", "_is_final", False)
+        #     self.env.leave_chapter()   # locals = {}
+
+        #     # _before
+        #     self.env.enter_chapter(self._pending_params)   # установка параметров
+        #     self._pending_params = {}
+        #     self._turns = []
+        #     self._switched = False
+        #     self._switched_to = None
+
+        #     # _before
+        #     if self.modules.get("_before") is not None:
+        #         self._exec_block(self.modules["_before"])
+
+        #     # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
+        #     if self._switched:
+        #         target = self._switched_to
+        #         self.env.set("service", "_from", current)
+        #         self.env.set("service", "_next", target)
+        #         current = target
+        #         self.env.set("service", "_current", current)
+        #         continue
+            
+        #     # before главы — с параметрами
+        #     # self.env.enter_chapter(self._pending_params)           
+        #     if ch.before:
+        #         self._exec_block(ch.before)
+
+        #     # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
+        #     if self._switched:
+        #         target = self._switched_to
+        #         self.env.set("service", "_from", current)
+        #         self.env.set("service", "_next", target)
+        #         current = target
+        #         self.env.set("service", "_current", current)
+        #         continue
+
+        #     # _is_final: по отсутствию turn-вариантов: поправка, финальность устанавливается только принудительно
+        #     # отсутствие вариантов - само по себе не признак конца игры
+        #     # этот признак - пустой _next
+        #     # то есть конец игры если: _is_final  OR _next is None
+        #     # перед новой главой обнуляем _next
+        #     # self.env.set("service", "_is_final", len(self._turns) == 0) 
+
+        #     # шаблон
+        #     rendered = self._render_template(ch.template)
+        #     self.display.print(rendered)
+
+           
+        #     # варианты перехода
+        #     if self._turns:
+        #         for idx, (chap_name, desc, _params) in enumerate(self._turns, 1):
+        #             self.display.print(f"  {idx}) {desc}")
+
+        #         chosen = None
+        #         chosen_params = {}
+        #         while True:
+        #             ans = self.display.input("> ").strip()
+
+        #             kind, _ = self._handle_command(ans)
+        #             if kind == "exit":
+        #                 self.display.print("Выход.")
+        #                 self.env.set("service", "_next", None)
+        #                 self.env.set("service", "_is_final", True)
+        #                 chosen = None
+        #                 break
+        #             if kind == "continue":
+        #                 continue
+
+        #             try:
+        #                 choice = int(ans)
+        #                 if not (1 <= choice <= len(self._turns)):
+        #                     raise ValueError
+        #             except ValueError:
+        #                 self.display.print("Некорректный выбор. Введите номер варианта.")
+        #                 continue
+
+        #             chosen, chosen_desc, chosen_params = self._turns[choice - 1]
+        #             break
+
+        #         if chosen is None:
+        #             # выход по команде :exit
+        #             break
+
+        #         self.env.set("service", "_next", chosen)
+        #         self._pending_params = chosen_params
+        #     else:
+        #         self.env.set("service", "_next", None)
+        #         self._pending_params = {}
+
+
+
+        #     # after главы
+        #     if ch.after:
+        #         self._exec_block(ch.after)
+
+        #     # _after глобальный
+        #     if self.modules.get("_after") is not None:
+        #         self._exec_block(self.modules["_after"])
+
+        #     # финальность — окончательная, после _after
+        #     if self.env.get("service", "_is_final"):
+        #         break
+
+        #     nxt = self.env.get("service", "_next")
+        #     if nxt is None:
+        #         break
+
+        #     # текущая глава становится старой (фром), а новая - текущей. Новая - обнуляется.
+        #     self.env.set("service", "_from", current)
+        #     current = nxt
+        #     self.env.set("service", "_current", current)
             
 
     # ---------- Выполнение блоков ----------

@@ -1,61 +1,100 @@
-_init:
+
+#_initial:
 {
-    $life = 5;
+    $_next = #begin;
+    $.life = 1;
+    $.band_life = 1;
+    $_content = "GAME STARTED"; 
 }
+
+
+
+
+
+${insert #_common}
+#;
+
+#_common:
+{
+
+}
+******************************************************************************************************
+Chapter: "$_current"              Lifes left: $.life  
+******************************************************************************************************
+$_content
+#;
 
 #begin:
 {
-    $.life_hero = $life;
-    $.life_bandit = 5;
-    $.after_battle = #win;
-    turn #battle(lh=$.life_hero, lb=$.life_bandit, ab=$.after_battle), "Да \"начнется\" битва!";
-    $.you = "У вас ${$.life_hero} жизней";
+    $life_hero = $.life;
+    $life_bandit = $.band_life;
+    $after_battle = #win;
+    turn #battle(lh=$life_hero, lb=$life_bandit, ab=$after_battle), "First strike!";
+   
 }
-Вы подходите к деревне, как из-за угла вас набрасывается "Бандит!" У него $.life_bandit жизней.
-$.you
-${call #_DICE(sides=10)}
+While you walk to th village, suddenly a bandit attacks you. He has $life_bandit lifes.
+You have $.life
 #;
 
 #win:
-Вы продолжаете свой путь и входите в деревню.
+{
+    turn #win, "Finish...";
+    $_is_final = True;
+}
+You move on and enter the village.
 #;
 
+
 #loose:
-Вы лежите на холодной земле, вороны кружатся на вами.
+{
+    turn #loose, "Finish...";
+    $_is_final = True;
+}
+You are lying on the ground, ravens are circling above you.
 #;
 
 #battle:
 {
-    $.dice_hero = call #_DICE(sides=6);
-    $.dice_bandit = call #_DICE(sides=6);
-    if $.dice_bandit > $.dice_hero
-        {
-            $.lh = $.lh - 1;
-            $.text = "Бандит нанес удар!";
-        }
-    elseif $.dice_bandit < $.dice_hero
-        {
-            $.lb = $.lb - 1;
-            $.text = "Герой нанес удар!";
-        }
-    else
-        $.text = "Противники парировали удары друг-друга!";
+    $dice_hero = call #_DICE(sides=6); //#_DICE is a builtin function (chapter) on Python
+    $dice_bandit = call #_DICE(sides=6);
 
-    if $.lh == 0 
+    if $dice_bandit > $dice_hero
+        {
+            $lh = $lh - 1;
+            $text = "The bandit strikes!";
+        }
+    elseif $dice_bandit < $dice_hero
+        {
+            $lb = $lb - 1;
+            $text = "The hero strikes!";
+        }
+    else
+        $text = "The opponents parried each other's blows.";
+
+    $.life = $lh;
+
+    if $lh == 0 
     {
-        turn #loose, "Вы проиграли!";
+        turn #loose, "Continue...";
+        $text = $text + "\nYou lose!";
     }
-    elseif $.lb == 0
+    elseif $lb == 0
     {
-        $life = $.lh;
-        
-        turn #($.ab), "Вы победили! У вас осталось $life жизней!";
+        turn #($ab), "Continue...";
+        $text = $text + "\nYou win! You have "+ $.life +" left.";
     }
     else
-        turn #battle(lh=$.lh, lb=$.lb, ab=$.ab), "Следующий раунд.";
+        turn #battle(lh=$lh, lb=$lb, ab=$ab), "Strike again!";
 }
-Битва продолжается! 
-На костях выпало: $.dice_hero и ${$.dice_bandit}.
-$.text
-У героя $.lh жизней, у бандита ${$.lb}.
+The battle goes on! 
+Dice shows: $dice_hero and ${$dice_bandit}.
+$text
+Now hero is $lh and bandit is ${$lb}.
+#;
+
+#_final:
+{ 
+    $_content = "GAME OVER"; 
+}
+${insert #_common}
 #;
