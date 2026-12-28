@@ -14,9 +14,13 @@ class Env:
         self.globals = {}
         self.service = {
             "_from": None,
+            "_prev": None,
             "_next": None,
             "_current": None,
             "_is_final": False,
+            "_content": "",
+            "_use_common_template": True,
+            "_turns": [],
         }
         self.locals = {}
 
@@ -32,7 +36,7 @@ class Env:
                 # имя параметра без точки → ключ без точки
                 
                 self.locals[k] = v
-                # print (f"[DEBUG] param {key} = {v}")
+                
 
     def leave_chapter(self):
         self.locals = {}
@@ -49,6 +53,7 @@ class Env:
         raise ValueError(kind)
 
     def set(self, kind, name, value):
+        
         if kind == "global":
             self.globals[name] = value
         elif kind == "service":
