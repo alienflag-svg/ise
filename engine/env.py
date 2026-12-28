@@ -29,9 +29,9 @@ class Env:
         self.locals = {}
         if params:
             for k, v in params.items():
-                # имя параметра без точки → ключ с точкой
-                key = k if k.startswith(".") else "." + k
-                self.locals[key] = v
+                # имя параметра без точки → ключ без точки
+                
+                self.locals[k] = v
                 # print (f"[DEBUG] param {key} = {v}")
 
     def leave_chapter(self):

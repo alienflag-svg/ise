@@ -13,8 +13,8 @@ def var_kind(name: str) -> str:
     if name.startswith("$_"):
         return "service"
     if name.startswith("$."):
-        return "local"
-    return "global"
+        return "global"
+    return "local"
 
 
 def var_base(name: str) -> str:

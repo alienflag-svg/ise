@@ -601,7 +601,10 @@ class Interpreter:
 
         if isinstance(e, A.DynVarName):
             name = self._eval(e.name_expr)
-            return self.env.get("global", name)
+            if not isinstance(name, str):
+                raise RuntimeError_(f"$(...): ожидалось имя, получено {name!r}")
+            key = name if name.startswith(".") else "." + name
+            return self.env.get("global", key)
 
         if isinstance(e, A.ChapterLiteral):
             return e.name
