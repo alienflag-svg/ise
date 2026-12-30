@@ -1,0 +1,30 @@
+
+#start:
+{
+    turn {
+        $a=1;
+        $b="2";
+        while $a < 3
+        {
+            turn #($a), "Go "+$a;
+            $a = $a+1;
+        }
+        
+        
+    }, "Go down the road";
+    turn #stay, "Stay home";
+}
+На выходе значение \$b: $b
+#;
+
+#1:
+Go left
+#;
+
+#2:
+Go right
+#;
+
+#stay:
+Stay home
+#;

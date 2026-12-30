@@ -11,6 +11,7 @@ class Chapter:
         self.before_line = 0
         self.template_line = 0
         self.after_line = 0
+        self.is_system = False
 
     def __repr__(self):
         return f"<Chapter #{self.name}>"

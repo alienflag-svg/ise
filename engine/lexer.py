@@ -25,6 +25,8 @@ TT_EOF = "EOF"
 TT_CALL = "CALL"
 TT_RETURN = "RETURN"
 TT_INSERT = "INSERT"
+TT_WHILE = "WHILE"
+TT_BREAK = "BREAK"
 
 KEYWORDS = {
     "if": TT_IF,
@@ -37,6 +39,8 @@ KEYWORDS = {
     "call": TT_CALL,
     "insert": TT_INSERT,
     "return": TT_RETURN,
+    "while": TT_WHILE,
+    "break": TT_BREAK,
 }
 
 PARAM_NAME_TOKENS = {
@@ -119,7 +123,7 @@ def tokenize_script(src: str, start_line: int = 1):
                     j += 2
                 buf.append(src[j])
                 j += 1
-                
+
             if j >= n:
                 raise LexerError("Незакрытая строка", line, col)
             tokens.append((TT_STRING, "".join(buf), line, col))

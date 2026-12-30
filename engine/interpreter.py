@@ -77,35 +77,35 @@ class ScriptLoader:
                 i += 1
                 continue
 
-            # --- модули ---
-            m = MODULE_HEADER_RE.match(stripped)
-            if m:
-                name = m.group(1)
-                header_line = i + 1
-                has_brace = m.group(2) is not None
-                i += 1
-                if not has_brace:
-                    # ищем '{' на следующих строках, пропуская пустые
-                    while i < n and self.lines[i].strip() == "":
-                        i += 1
-                    if i >= n or self.lines[i].strip() != "{":
-                        raise ParseError(f"Ожидалась '{{' после {name}:", header_line)
-                    i += 1
-                body_lines = []
-                body_line = i + 1 
-                while i < n and self.lines[i].strip() != "}":
-                    body_lines.append(self.lines[i])
-                    i += 1
-                if i >= n:
-                    raise ParseError(f"Не закрыт модуль {name}", header_line)
-                i += 1  # '}'
-                modules[name] = (body_line, "\n".join(body_lines))
-                continue
+            # # --- модули ---  Модули фактически не используются, отключаем их проверку
+            # m = MODULE_HEADER_RE.match(stripped)
+            # if m:
+            #     name = m.group(1)
+            #     header_line = i + 1
+            #     has_brace = m.group(2) is not None
+            #     i += 1
+            #     if not has_brace:
+            #         # ищем '{' на следующих строках, пропуская пустые
+            #         while i < n and self.lines[i].strip() == "":
+            #             i += 1
+            #         if i >= n or self.lines[i].strip() != "{":
+            #             raise ParseError(f"Ожидалась '{{' после {name}:", header_line)
+            #         i += 1
+            #     body_lines = []
+            #     body_line = i + 1 
+            #     while i < n and self.lines[i].strip() != "}":
+            #         body_lines.append(self.lines[i])
+            #         i += 1
+            #     if i >= n:
+            #         raise ParseError(f"Не закрыт модуль {name}", header_line)
+            #     i += 1  # '}'
+            #     modules[name] = (body_line, "\n".join(body_lines))
+            #     continue
 
-            # модуль без ':'
-            m2 = re.match(r"^(_init|_before|_after)\s*(\{)?\s*$", stripped)
-            if m2:
-                raise ParseError(f"Пропущено ':' в объявлении модуля {m2.group(1)}", i + 1)
+            # # модуль без ':'
+            # m2 = re.match(r"^(_init|_before|_after)\s*(\{)?\s*$", stripped)
+            # if m2:
+            #     raise ParseError(f"Пропущено ':' в объявлении модуля {m2.group(1)}", i + 1)
 
             # --- глава ---
             m = CHAPTER_HEADER_RE.match(stripped)
@@ -211,6 +211,7 @@ class ScriptLoader:
                 ch.before_line = before_line or start_line
                 ch.template_line = template_line or start_line
                 ch.after_line = after_line or start_line
+                ch.is_system = True if name.startswith("_") else False
                 chapters[name] = ch
                 order.append(name)
                 continue
@@ -305,6 +306,8 @@ class Interpreter:
         self._in_template_render = 0
         self._in_call = False
         self._return_value = None
+        self._break = False
+
 
     def _save(self):
         self.display.print("Сохранение не реализовано.")
@@ -312,55 +315,110 @@ class Interpreter:
     def _load(self):
         self.display.print("Загрузка не реализована.")
 
+
     def _choose_turn(self):
         """
-        Цикл выбора варианта перехода.
-        Обрабатывает команды (:exit, :help, :save, ...) внутри.
-        Возвращает:
-            - ("chapter", chapter_name, params) — выбран вариант
-            - ("exit", None, None) — выход из игры
+        Обход дерева выборов.
+        Возвращает ("chapter", name, params) или ("exit", None, None).
         """
-        options = [ChoiceOption(text=desc) for (_, desc, _) in self._turns]
-        commands = [
-            Command("exit", "Выход из игры"),
-            Command("help", "Справка"),
-
-        ]
-
+        # стек групп: [(group, index_в_родителе)]
+        stack = [{"children": self._turns, "desc": None}]
         while True:
-            result = self.display.choose(options, commands, "Select (ENTER for default) >")
+            current = stack[-1]
+            options = current["children"]
+
+            # сформировать ChoiceOption для каждого узла
+            choice_options = []
+            for node in options:
+                if node["kind"] == "group":
+                    choice_options.append(ChoiceOption(text=f"{node['desc']} →"))
+                else:
+                    choice_options.append(ChoiceOption(text=node["desc"]))
+
+            # команды: :exit, :help, :back (если есть родитель)
+            commands = [
+                Command("exit", "Выход из игры"),
+                Command("help", "Справка"),
+            ]
+            if len(stack) > 1:
+                commands.append(Command("back", "Назад"))
+
+            result = self.display.choose(choice_options, commands)
 
             if result.kind == "cancel":
-                # :exit / :quit / Esc / Ctrl+C
-                # self.display.print("Выход.")
+                self.display.print("Выход.")
                 return ("exit", None, None)
-
-            if result.kind == "option":
-                chosen, desc, params = self._turns[result.index]
-                return ("chapter", chosen, params)
 
             if result.kind == "command":
                 cmd = result.command
                 if cmd == "help":
-                    self.display.print("Доступные команды:")
-                    for c in commands:
-                        self.display.print(f"  :{c.name} — {c.description}")
+                    self.display.print("Команды: :exit, :help, :back")
                     continue
-                if cmd == "save":
-                    self._save()
+                if cmd == "back" and len(stack) > 1:
+                    stack.pop()
                     continue
-                if cmd == "load":
-                    self._load()
-                    continue
-                if cmd == "exit":
-                    # :exit / :quit / Esc / Ctrl+C
-                    # self.display.print("Выход.")
-                    return ("exit", None, None)                         
                 self.display.print(f"Неизвестная команда: :{cmd}")
                 continue
 
-            # неизвестный kind — ошибка
-            raise RuntimeError_(f"Неизвестный результат выбора: {result.kind!r}")
+            if result.kind == "option":
+                node = options[result.index]
+                if node["kind"] == "group":
+                    # раскрыть группу
+                    stack.append({"children": node["children"], "desc": node["desc"]})
+                    continue
+                else:
+                    # вариант — переход
+                    return ("chapter", node["chapter"], node["params"])
+
+    # def _choose_turn(self):
+    #     """
+    #     Цикл выбора варианта перехода.
+    #     Обрабатывает команды (:exit, :help, :save, ...) внутри.
+    #     Возвращает:
+    #         - ("chapter", chapter_name, params) — выбран вариант
+    #         - ("exit", None, None) — выход из игры
+    #     """
+    #     options = [ChoiceOption(text=desc) for (_, desc, _) in self._turns]
+    #     commands = [
+    #         Command("exit", "Выход из игры"),
+    #         Command("help", "Справка"),
+
+    #     ]
+
+    #     while True:
+    #         result = self.display.choose(options, commands, "Select (ENTER for default) >")
+
+    #         if result.kind == "cancel":
+    #             # :exit / :quit / Esc / Ctrl+C
+    #             # self.display.print("Выход.")
+    #             return ("exit", None, None)
+
+    #         if result.kind == "option":
+    #             chosen, desc, params = self._turns[result.index]
+    #             return ("chapter", chosen, params)
+
+    #         if result.kind == "command":
+    #             cmd = result.command
+    #             if cmd == "help":
+    #                 self.display.print("Доступные команды:")
+    #                 for c in commands:
+    #                     self.display.print(f"  :{c.name} — {c.description}")
+    #                 continue
+    #             if cmd == "save":
+    #                 self._save()
+    #                 continue
+    #             if cmd == "load":
+    #                 self._load()
+    #                 continue
+    #             if cmd == "exit":
+    #                 # :exit / :quit / Esc / Ctrl+C
+    #                 # self.display.print("Выход.")
+    #                 return ("exit", None, None)                         
+    #             self.display.print(f"Неизвестная команда: :{cmd}")
+    #             continue
+
+    #         # неизвестный kind — ошибка
+    #         raise RuntimeError_(f"Неизвестный результат выбора: {result.kind!r}")
 
     def _handle_switch(self, from_chapter):
         target = self._switched_to
@@ -386,9 +444,11 @@ class Interpreter:
         self._turns = []
         self._switched = False
         self._switched_to = None
+        self._break = False
         self._skipped = False
         self._return_value = None
         self._in_call = False
+ 
 
         # 1. chapter.action
         if ch.before:
@@ -531,6 +591,12 @@ class Interpreter:
         tokens = tokenize_script(src, start_line=start_line)
         return ScriptParser(tokens).parse_program()
 
+    def _find_first_chapter(self):
+        for name in self.order:
+            if not self.chapters[name].is_system:
+                return name
+        return None
+
     # ---------- Выполнение ----------
     def run(self, display):
         self.display = display
@@ -557,15 +623,6 @@ class Interpreter:
                 first = self._find_first_chapter()
                 self.env.set("service", "_next", first)
 
-        # # первая глава
-        # first = self.env.get("service", "_next")
-        # if first is None:
-        #     if not self.order:
-        #         raise RuntimeError_("Нет глав для запуска: сценарий не содержит ни одной главы")
-        #     first = self.order[0]
-
-        # if first not in self.chapters:
-        #     raise RuntimeError_(f"Глава #{first} не найдена (первая глава для запуска)")
         
         # цикл
         while True:
@@ -597,127 +654,6 @@ class Interpreter:
         # _final
         if "_final" in self.chapters:
             self.play("_final", use_common=False)
-
-        # self.env.set("service", "_current", current)
-
-        # while current is not None:
-        #     ch = self.chapters.get(current)
-        #     if ch is None:
-        #         raise RuntimeError_(f"Глава #{current} не найдена")
-
-        #     # сброс _is_final и locals для новой главы
-        #     self.env.set("service", "_is_final", False)
-        #     self.env.leave_chapter()   # locals = {}
-
-        #     # _before
-        #     self.env.enter_chapter(self._pending_params)   # установка параметров
-        #     self._pending_params = {}
-        #     self._turns = []
-        #     self._switched = False
-        #     self._switched_to = None
-
-        #     # _before
-        #     if self.modules.get("_before") is not None:
-        #         self._exec_block(self.modules["_before"])
-
-        #     # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
-        #     if self._switched:
-        #         target = self._switched_to
-        #         self.env.set("service", "_from", current)
-        #         self.env.set("service", "_next", target)
-        #         current = target
-        #         self.env.set("service", "_current", current)
-        #         continue
-            
-        #     # before главы — с параметрами
-        #     # self.env.enter_chapter(self._pending_params)           
-        #     if ch.before:
-        #         self._exec_block(ch.before)
-
-        #     # если был switch to — не выводим шаблон, не запускаем after, переходим сразу
-        #     if self._switched:
-        #         target = self._switched_to
-        #         self.env.set("service", "_from", current)
-        #         self.env.set("service", "_next", target)
-        #         current = target
-        #         self.env.set("service", "_current", current)
-        #         continue
-
-        #     # _is_final: по отсутствию turn-вариантов: поправка, финальность устанавливается только принудительно
-        #     # отсутствие вариантов - само по себе не признак конца игры
-        #     # этот признак - пустой _next
-        #     # то есть конец игры если: _is_final  OR _next is None
-        #     # перед новой главой обнуляем _next
-        #     # self.env.set("service", "_is_final", len(self._turns) == 0) 
-
-        #     # шаблон
-        #     rendered = self._render_template(ch.template)
-        #     self.display.print(rendered)
-
-           
-        #     # варианты перехода
-        #     if self._turns:
-        #         for idx, (chap_name, desc, _params) in enumerate(self._turns, 1):
-        #             self.display.print(f"  {idx}) {desc}")
-
-        #         chosen = None
-        #         chosen_params = {}
-        #         while True:
-        #             ans = self.display.input("> ").strip()
-
-        #             kind, _ = self._handle_command(ans)
-        #             if kind == "exit":
-        #                 self.display.print("Выход.")
-        #                 self.env.set("service", "_next", None)
-        #                 self.env.set("service", "_is_final", True)
-        #                 chosen = None
-        #                 break
-        #             if kind == "continue":
-        #                 continue
-
-        #             try:
-        #                 choice = int(ans)
-        #                 if not (1 <= choice <= len(self._turns)):
-        #                     raise ValueError
-        #             except ValueError:
-        #                 self.display.print("Некорректный выбор. Введите номер варианта.")
-        #                 continue
-
-        #             chosen, chosen_desc, chosen_params = self._turns[choice - 1]
-        #             break
-
-        #         if chosen is None:
-        #             # выход по команде :exit
-        #             break
-
-        #         self.env.set("service", "_next", chosen)
-        #         self._pending_params = chosen_params
-        #     else:
-        #         self.env.set("service", "_next", None)
-        #         self._pending_params = {}
-
-
-
-        #     # after главы
-        #     if ch.after:
-        #         self._exec_block(ch.after)
-
-        #     # _after глобальный
-        #     if self.modules.get("_after") is not None:
-        #         self._exec_block(self.modules["_after"])
-
-        #     # финальность — окончательная, после _after
-        #     if self.env.get("service", "_is_final"):
-        #         break
-
-        #     nxt = self.env.get("service", "_next")
-        #     if nxt is None:
-        #         break
-
-        #     # текущая глава становится старой (фром), а новая - текущей. Новая - обнуляется.
-        #     self.env.set("service", "_from", current)
-        #     current = nxt
-        #     self.env.set("service", "_current", current)
             
 
     # ---------- Выполнение блоков ----------
@@ -725,10 +661,10 @@ class Interpreter:
         last = None
         self._skipped = False
         for st in block.stmts:
-            if self._skipped:
+            if self._skipped or self._break:
                 break
             last = self._exec_stmt(st)
-            if self._switched or self._skipped:
+            if self._switched or self._skipped or self._break:
                 break
         return last
 
@@ -755,15 +691,40 @@ class Interpreter:
         if isinstance(s, A.Block):
             return self._exec_block(s)
 
+        # if isinstance(s, A.TurnStmt):
+        #     if self._in_call:
+        #         raise RuntimeError_("turn запрещён внутри call")
+        #     chap = self._eval_chapter(s.chapter)
+        #     desc = self._eval(s.description)
+        #     params = {k: self._eval(v) for k, v in s.params.items()}
+        #     if chap is not None:
+        #         self._turns.append((chap, self._render_value(desc), params))
+        #     return chap
+
         if isinstance(s, A.TurnStmt):
-            if self._in_call:
-                raise RuntimeError_("turn запрещён внутри call")
             chap = self._eval_chapter(s.chapter)
             desc = self._eval(s.description)
             params = {k: self._eval(v) for k, v in s.params.items()}
             if chap is not None:
-                self._turns.append((chap, self._render_value(desc), params))
+                self._turns.append({
+                    "kind": "option",
+                    "chapter": chap,
+                    "desc": self._render_value(desc),
+                    "params": params,
+                })
             return chap
+
+        if isinstance(s, A.TurnGroup):
+            group = {"kind": "group", "desc": self._render_value(self._eval(s.description)), "children": []}
+            # временно перенаправить _turns в группу
+            saved_turns = self._turns
+            self._turns = group["children"]
+            try:
+                self._exec_block(s.body)
+            finally:
+                self._turns = saved_turns
+            saved_turns.append(group)
+            return None
 
         if isinstance(s, A.SwitchStmt):
             if self._in_call:
@@ -779,9 +740,29 @@ class Interpreter:
             self._skipped = True
             return None
 
+
+        if isinstance(s, A.WhileStmt):
+            iterations = 0
+            while self._truthy(self._eval(s.condition)):
+                iterations += 1
+                if iterations > 10000:
+                    raise RuntimeError_("while: превышен лимит итераций (10000)")
+                self._break = False
+                self._exec_block(s.body)
+                if self._break:
+                    self._break = False
+                    break
+                if self._skipped or self._switched:
+                    break
+            return None
+
+
+        if isinstance(s, A.BreakStmt):
+            self._break = True
+            return None
+        
         if isinstance(s, A.ExprStmt):
             return self._eval(s.expr)
-
         raise RuntimeError_(f"Неизвестный оператор: {type(s).__name__}")
 
     # ---------- Вычисление выражений ----------
@@ -811,7 +792,10 @@ class Interpreter:
             return e.name
 
         if isinstance(e, A.ChapterRef):
-            name = self._eval(e.name_expr)
+            try:
+                name = str(self._eval(e.name_expr))
+            except Exception:
+                name = None
             return name
             
 
@@ -865,7 +849,7 @@ class Interpreter:
     def _eval_chapter(self, e):
         v = self._eval(e)
         if not isinstance(v, str):
-            raise RuntimeError_(f"Ожидалась ссылка на главу, получено {v!r}")
+            raise RuntimeError_(f"Ожидалось имя главы, получено {v!r}")
         if v not in self.chapters:
             raise RuntimeError_(f"Глава #{v} не найдена")
         return v
@@ -969,6 +953,7 @@ class Interpreter:
         saved_switched_to = self._switched_to
         saved_return = self._return_value
         saved_in_call = self._in_call
+        saved_break = self._break
 
         self.env.enter_chapter(params)
         self._skipped = False
@@ -976,6 +961,7 @@ class Interpreter:
         self._switched_to = None
         self._return_value = None
         self._in_call = True
+        self._break = False
 
         try:
             if chap.before:
@@ -988,6 +974,7 @@ class Interpreter:
             self._switched_to = saved_switched_to
             self._return_value = saved_return
             self._in_call = saved_in_call
+            self._break = saved_break
 
 
     # вызов главы для вставки шаблона

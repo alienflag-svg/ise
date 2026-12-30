@@ -82,6 +82,11 @@ class TurnStmt(Stmt):
     description: Expr
     params: dict = field(default_factory=dict)   # {name: Expr}
 
+@dataclass
+class TurnGroup(Stmt):
+    description: Expr
+    body: Block
+
 
 @dataclass
 class SwitchStmt(Stmt):
@@ -134,3 +139,14 @@ class InsertExpr(Expr):
 @dataclass
 class ReturnStmt(Stmt):
     value: Optional[Expr] = None
+
+
+#------------------------Циклы--------------------------------------------
+@dataclass
+class WhileStmt(Stmt):
+    condition: Expr
+    body: Block
+
+@dataclass
+class BreakStmt(Stmt):
+    pass

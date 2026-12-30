@@ -39,6 +39,19 @@ class Checker:
         elif isinstance(s, A.Block):
             self._check_block(s)
 
+        elif isinstance(s, A.WhileStmt):
+            self._check_expr(s.condition)
+            self._check_block(s.body)
+
+        elif isinstance(s, A.BreakStmt):
+            # break только внутри while — статически сложно проверить (вложенные if/turn)
+            # разрешаем; при выполнении вне while — _break установится, но ни на что не повлияет
+            pass
+
+        elif isinstance(s, A.TurnGroup):
+            self._check_expr(s.description)
+            self._check_block(s.body)
+
         elif isinstance(s, A.TurnStmt):
             self._check_chapter_expr(s.chapter)
             self._check_expr(s.description)
@@ -50,6 +63,8 @@ class Checker:
             for k, v in s.params.items():
                 self._check_expr(v)
 
+
+
         elif isinstance(s, A.ExprStmt):
             self._check_expr(s.expr)
 
@@ -59,6 +74,7 @@ class Checker:
         elif isinstance(s, A.ReturnStmt):
             if s.value is not None:
                 self._check_expr(s.value)
+
         else:
             raise CheckError(f"Неизвестный оператор: {type(s).__name__}")
 

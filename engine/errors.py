@@ -16,7 +16,11 @@ class ParseError(ScriptError):
 
 
 class CheckError(ScriptError):
-    pass
+    def __init__(self, msg, line=None, col=None):
+        self.line = line
+        self.col = col
+        loc = f"[Checker] (строка {line}, колонка {col})" if line is not None else "[Checker]"
+        super().__init__(f"{msg}{loc}")
 
 
 class RuntimeError_(ScriptError):

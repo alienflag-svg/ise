@@ -1,3 +1,11 @@
+*** 30/12/206
+- Added "while" loop
+- Statements work in turns
+- Calling turns from procedures
+
+*** 29/12/2026
+- Nested turns
+
 *** 28/12/2026
 Variable definitions have been updated: `$name` denotes a local chapter variable, while `$.name` (with a leading dot) denotes a global variable.
 

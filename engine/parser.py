@@ -3,7 +3,8 @@ from .lexer import (
     tokenize_script, TT_IDENT, TT_NUMBER, TT_STRING, TT_OP,
     TT_LPAREN, TT_RPAREN, TT_LBRACE, TT_RBRACE, TT_SEMI, TT_COMMA,
     TT_VAR, TT_CHAPTER, TT_TURN, TT_SWITCH, TT_TO, TT_SKIP,
-    TT_IF, TT_ELSEIF, TT_ELSE, TT_EOF, TT_CALL, TT_INSERT, TT_RETURN, PARAM_NAME_TOKENS
+    TT_IF, TT_ELSEIF, TT_ELSE, TT_EOF, TT_CALL, TT_INSERT, TT_RETURN, PARAM_NAME_TOKENS, 
+    TT_WHILE, TT_BREAK,
 )
 from .errors import ParseError
 
@@ -76,6 +77,15 @@ class ScriptParser:
             self.expect(TT_SEMI)
             return A.SkipStmt()
 
+        if tt == TT_WHILE:
+            return self.parse_while()
+        
+        if tt == TT_BREAK:
+            self.next(); self.expect(TT_SEMI); return A.BreakStmt()
+        
+        if tt == TT_RETURN:
+            return self.parse_return()
+
         # выражение-оператор (например, вызов #(...) или голое выражение)
         expr = self.parse_expr()
         if self.peek()[0] == TT_SEMI:
@@ -123,13 +133,36 @@ class ScriptParser:
 
         return A.IfStmt(branches, else_stmt)
 
+    # def parse_turn(self):
+    #     self.expect(TT_TURN)
+    #     chap, params = self.parse_chapter_with_params()
+    #     self.expect(TT_COMMA)
+    #     desc = self.parse_expr()
+    #     self.expect(TT_SEMI)
+    #     return A.TurnStmt(chap, desc, params)
+
     def parse_turn(self):
         self.expect(TT_TURN)
+        if self.peek()[0] == TT_LBRACE:
+            # группа — блок операторов
+            self.next()  # '{'
+            body = []
+            while self.peek()[0] != TT_RBRACE:
+                body.append(self.parse_stmt())
+            self.expect(TT_RBRACE)
+            self.expect(TT_COMMA)
+            desc = self.parse_expr()
+            self.expect(TT_SEMI)
+            return A.TurnGroup(desc, A.Block(body))
+        # обычный вариант
         chap, params = self.parse_chapter_with_params()
         self.expect(TT_COMMA)
         desc = self.parse_expr()
         self.expect(TT_SEMI)
-        return A.TurnStmt(chap, desc, params)
+        return A.TurnStmt(chapter=chap, description=desc, params=params)
+
+
+
 
     def parse_switch(self):
         self.expect(TT_SWITCH)
@@ -198,6 +231,14 @@ class ScriptParser:
                     break
             self.expect(TT_RPAREN)
         return chap, params
+
+
+    # Цикл WHILE
+    def parse_while(self):
+        self.expect(TT_WHILE)
+        cond = self.parse_expr()
+        body = self.parse_block()
+        return A.WhileStmt(cond, body)
 
     # ---------- Выражения ----------
     def parse_expr(self):
