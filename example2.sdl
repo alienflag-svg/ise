@@ -27,21 +27,23 @@
 
 #forest:
 {
-    turn #start, "Назад";
+    turn #start, "Назад", {$.hp = $.hp - 1;};
+    
 }
 Ты в лесу. HP: ${$.hp}.
 {
-    $.hp = $.hp - 1;
+    
 }
 #;
 
 #cave:
 {
-    turn #start, "Назад";
+    turn #start, "Назад", {$.hp = $.hp - 2;};
+    
 }
 Ты в пещере. HP: ${$.hp}.
 {
-    $.hp = $.hp - 2;
+    
 }
 #;
 

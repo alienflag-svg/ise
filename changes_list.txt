@@ -1,4 +1,7 @@
-*** 30/12/206
+*** 31/12/2026
+- Added on_select_after: optional code block with a turn, executed when the turn is selected, before chapter's after and _common.after
+
+*** 30/12/2026
 - Added "while" loop
 - Statements work in turns
 - Calling turns from procedures

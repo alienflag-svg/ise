@@ -158,8 +158,14 @@ class ScriptParser:
         chap, params = self.parse_chapter_with_params()
         self.expect(TT_COMMA)
         desc = self.parse_expr()
+        # блок on_select_after
+        on_select = None
+        if self.peek()[0] == TT_COMMA:
+            self.next()  # вторая запятая
+            on_select = self.parse_block()
+
         self.expect(TT_SEMI)
-        return A.TurnStmt(chapter=chap, description=desc, params=params)
+        return A.TurnStmt(chapter=chap, description=desc, params=params, on_select=on_select)
 
 
 

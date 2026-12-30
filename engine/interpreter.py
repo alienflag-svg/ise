@@ -368,7 +368,7 @@ class Interpreter:
                     continue
                 else:
                     # вариант — переход
-                    return ("chapter", node["chapter"], node["params"])
+                    return ("chapter", node["chapter"], node["params"],node.get("on_select"))
 
     # def _choose_turn(self):
     #     """
@@ -488,13 +488,16 @@ class Interpreter:
 
         # 6. turns
         if self._turns:
-            kind, chosen, params = self._choose_turn()
+            kind, chosen, params, on_select = self._choose_turn()
             
             if kind == "exit":
                
                 self.env.set("service", "_next", None)
                 self.env.set("service", "_is_final", True)
             elif kind == "chapter":
+                # выполнить on_select в контексте текущей главы
+                if on_select is not None:
+                    self._exec_block(on_select)
                 self.env.set("service", "_next", chosen)
                 self._pending_params = params
 
@@ -711,6 +714,7 @@ class Interpreter:
                     "chapter": chap,
                     "desc": self._render_value(desc),
                     "params": params,
+                    "on_select": s.on_select,
                 })
             return chap
 

@@ -81,6 +81,7 @@ class TurnStmt(Stmt):
     chapter: Expr
     description: Expr
     params: dict = field(default_factory=dict)   # {name: Expr}
+    on_select: Optional[Block] = None   # ← мини-блок after
 
 @dataclass
 class TurnGroup(Stmt):
